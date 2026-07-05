@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LAN Share App</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 600px; margin: 20px auto; padding: 20px; background: #f4f4f9; }
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        input, button { padding: 10px; margin: 5px 0; width: 100%; box-sizing: border-box; }
+        button { background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        #chat { height: 200px; overflow-y: auto; border: 1px solid #ccc; padding: 10px; background: #fafafa; margin-bottom: 10px;}
+        .msg { margin-bottom: 8px; padding: 8px; border-radius: 4px; background: #e9ecef; }
+    </style>
+</head>
+<body>
+
+    <h2>Compartir LAN (Peer-to-Peer)</h2>
+
+    <div class="card">
+        <h3>Tu Dispositivo</h3>
+        <p>Tu ID: <strong id="my-id">Generando...</strong></p>
+    </div>
+
+    <div class="card">
+        <h3>Conectar a otro dispositivo</h3>
+        <input type="text" id="target-id" placeholder="Pega el ID del otro dispositivo aquí">
+        <button id="connect-btn">Conectar</button>
+        <p id="status" style="color: gray;">Estado: Desconectado</p>
+    </div>
+
+    <div class="card" id="messaging-area" style="display: none;">
+        <h3>Mensajes y Archivos</h3>
+        <div id="chat"></div>
+        
+        <input type="text" id="msg-input" placeholder="Escribe un mensaje...">
+        <button id="send-msg-btn">Enviar Mensaje</button>
+        
+        <hr>
+        
+        <input type="file" id="file-input">
+        <button id="send-file-btn">Enviar Archivo</button>
+    </div>
+
+    <script>
+        // Inicializar PeerJS (usa el servidor de señalización público por defecto)
+        const peer = new Peer();
+        let conn;
+
+        // Elementos del DOM
+        const myIdEl = document.getElementById('my-id');
+        const targetIdInput = document.getElementById('target-id');
+        const statusEl = document.getElementById('status');
+        const chatEl = document.getElementById('chat');
+        const msgInput = document.getElementById('msg-input');
+        const messagingArea = document.getElementById('messaging-area');
+
+        // Cuando el peer se conecta al servidor y obtiene su ID
+        peer.on('open', (id) => {
+            myIdEl.textContent = id;
+        });
+
+        // Función para manejar la conexión (tanto entrante como saliente)
+        function setupConnection(connection) {
+            conn = connection;
+            statusEl.textContent = `Estado: Conectado con ${conn.peer}`;
+            statusEl.style.color = "green";
+            messagingArea.style.display = 'block';
+
+            // Recibir datos
+            conn.on('data', (data) => {
+                if (data.type === 'text') {
+                    appendMessage(`Amigo: ${data.content}`);
+                } else if (data.type === 'file') {
+                    const blob = new Blob([data.file]);
+                    const url = URL.createObjectURL(blob);
+                    const link = `<a href="${url}" download="${data.filename}">Descargar ${data.filename}</a>`;
+                    appendMessage(`Amigo envió un archivo: ${link}`);
+                }
+            });
+
+            conn.on('close', () => {
+                statusEl.textContent = 'Estado: Desconectado';
+                statusEl.style.color = "red";
+                messagingArea.style.display = 'none';
+            });
+        }
+
+        // Alguien se conecta a nosotros
+        peer.on('connection', (connection) => {
+            setupConnection(connection);
+        });
+
+        // Nosotros nos conectamos a alguien
+        document.getElementById('connect-btn').addEventListener('click', () => {
+            const targetId = targetIdInput.value.trim();
+            if (targetId) {
+                const connection = peer.connect(targetId);
+                connection.on('open', () => {
+                    setupConnection(connection);
+                });
+            }
+        });
+
+        // Enviar mensaje de texto
+        document.getElementById('send-msg-btn').addEventListener('click', () => {
+            const text = msgInput.value.trim();
+            if (text && conn && conn.open) {
+                conn.send({ type: 'text', content: text });
+                appendMessage(`Tú: ${text}`);
+                msgInput.value = '';
+            }
+        });
+
+        // Enviar archivo
+        document.getElementById('send-file-btn').addEventListener('click', () => {
+            const fileInput = document.getElementById('file-input');
+            const file = fileInput.files[0];
+            
+            if (file && conn && conn.open) {
+                // Leemos el archivo y lo enviamos
+                const reader = new FileReader();
+                reader.onload = function(event) {
+                    conn.send({
+                        type: 'file',
+                        file: event.target.result,
+                        filename: file.name
+                    });
+                    appendMessage(`Tú enviaste el archivo: ${file.name}`);
+                };
+                reader.readAsArrayBuffer(file);
+            }
+        });
+
+        // Utilidad para mostrar mensajes en la UI
+        function appendMessage(msg) {
+            const div = document.createElement('div');
+            div.className = 'msg';
+            div.innerHTML = msg; // Usamos innerHTML para renderizar el enlace de descarga
+            chatEl.appendChild(div);
+            chatEl.scrollTop = chatEl.scrollHeight;
+        }
+    </script>
+</body>
+</html>
